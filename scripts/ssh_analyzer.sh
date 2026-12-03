@@ -9,7 +9,7 @@ fi
 
 if [ ! -f "$1" ]; then
     echo "Error: File not found!"
-    exit 1
+     exit 1
 fi
 
 LOGFILE="$1"
@@ -28,16 +28,66 @@ echo ""
 echo "Successful Login After Previous Failures:"
 
 awk '
+function month_num(m) {
+    return (m == "Jan" ? 1 :
+            m == "Feb" ? 2 :
+            m == "Mar" ? 3 :
+            m == "Apr" ? 4 :
+            m == "May" ? 5 :
+            m == "Jun" ? 6 :
+            m == "Jul" ? 7 :
+            m == "Aug" ? 8 :
+            m == "Sep" ? 9 :
+            m == "Oct" ? 10 :
+            m == "Nov" ? 11 : 12)
+}
+
+BEGIN {
+    year = 2026
+    previous_month = 0
+}
+
+{
+    month = month_num($1)
+    day = $2
+
+    if (previous_month == 12 && month == 1)
+        year++
+
+    previous_month = month
+
+    split($3, time, ":")
+    date_string = year " " month " " day " " time[1] " " time[2] " " time[3]
+
+    timestamp = mktime(date_string)
+}
+
 /Failed password/ {
     ip = $(NF-3)
-    failed[ip] = 1
+    failed_count[ip]++
+
+    if (!(ip in first_failed))
+        first_failed[ip] = timestamp
+
+    last_failed[ip] = timestamp
 }
 
 /Accepted password/ {
     ip = $(NF-3)
-   
-    if(failed[ip]) {
-       print "ALERT: Successful login after previous failures from " ip
+
+    if (failed_count[ip] > 0) {
+        first_duration = timestamp - first_failed[ip]
+        last_duration = timestamp - last_failed[ip]
+
+        print "ALERT: Successful login after previous failures"
+        print "IP:", ip
+        print "Failed attempts:", failed_count[ip]
+        print "First failure to success:", first_duration, "seconds"
+        print "Last failure to success:", last_duration, "seconds"
+
+        delete failed_count[ip]
+        delete first_failed[ip]
+        delete last_failed[ip]
     }
 }
 ' "$LOGFILE"
