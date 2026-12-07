@@ -19,15 +19,40 @@ grep -c "Failed password" "$LOGFILE"
 
 echo ""
 echo "Failed Attempts By IP:"
-grep "Failed password" "$LOGFILE" | awk '{print $(NF-3)}' | sort | uniq -c
+grep "Failed password" "$LOGFILE" | awk '{
+    for (i = 1; i <= NF; i++) {
+        if ($i == "from") {
+            print $(i+1)
+            break
+        }
+    }
+}' | sort | uniq -c
 
 echo ""
 echo "Suspicious IP Detection:"
-grep "Failed password" "$LOGFILE" | awk '{print $(NF-3)}' | sort | uniq -c | awk '$1 >= 5 { print "ALERT: " $2 " has " $1 " failed attempts!" }' 
+grep "Failed password" "$LOGFILE" | awk '{
+    for (i = 1; i <= NF; i++) {
+        if ($i == "from") {
+            print $(i+1)
+            break
+        }
+    }
+}' | sort | uniq -c | awk '$1 >= 5 {
+    print "ALERT: " $2 " has " $1 " failed attempts!"
+}'
 echo ""
 echo "Successful Login After Previous Failures:"
 
 awk '
+function get_ip( i) {
+    for (i = 1; i <= NF; i++) {
+        if ($i == "from") {
+            return $(i+1)
+        }
+    }
+    return ""
+}
+
 function month_num(m) {
     return (m == "Jan" ? 1 :
             m == "Feb" ? 2 :
@@ -63,7 +88,9 @@ BEGIN {
 }
 
 /Failed password/ {
-    ip = $(NF-3)
+    ip = get_ip()
+    if (ip == "")
+        next
     failed_count[ip]++
 
     if (!(ip in first_failed))
@@ -73,7 +100,9 @@ BEGIN {
 }
 
 /Accepted password/ {
-    ip = $(NF-3)
+    ip = get_ip()
+    if (ip == "")
+        next
 
     if (failed_count[ip] > 0) {
         first_duration = timestamp - first_failed[ip]
